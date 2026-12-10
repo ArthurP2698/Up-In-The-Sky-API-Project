@@ -3,9 +3,11 @@ import {spawn} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import {api} from './src/api.mjs';
 
-const files={'/':'index.html','/index.html':'index.html','/app.mjs':'app.mjs','/geo.mjs':'geo.mjs','/radar.mjs':'radar.mjs','/style.css':'style.css'};
+const files={'/':'../index.html','/index.html':'../index.html','/app.mjs':'app.mjs','/geo.mjs':'geo.mjs','/radar.mjs':'radar.mjs','/style.css':'style.css'};
 for(const font of ['Roboto-Regular.ttf','Roboto-Bold.ttf'])files['/fonts/'+font]='fonts/'+font;
-const types={ttf:'font/ttf',html:'text/html',mjs:'text/javascript',css:'text/css'};
+for(const file of ['style.css','app.js','rank.js','title.png'])files['/radar/'+file]='../radar/'+file;
+for(const file of ['Roboto-Regular.ttf','Roboto-Bold.ttf'])files['/public/fonts/'+file]='fonts/'+file;
+const types={js:'text/javascript',png:'image/png',ttf:'font/ttf',html:'text/html',mjs:'text/javascript',css:'text/css'};
 const port=Number(process.env.PORT||4173);
 const server=http.createServer(async(req,res)=>{
   try {

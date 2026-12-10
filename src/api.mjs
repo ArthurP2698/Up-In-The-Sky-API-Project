@@ -8,7 +8,7 @@ const providers = [
   {name:'adsb.lol', homepage:'https://www.adsb.lol/', base:'https://api.adsb.lol/v2'}
 ];
 function json(data, status=200, extra={}) {
-  return Response.json(data,{status,headers:{'Cache-Control':'no-store',...extra}});
+  return Response.json(data,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'https://arthurp2698.github.io',...extra}});
 }
 function trafficUrl(provider,lat,lon) {
   if(provider.name!=='OpenSky')return provider.base+'/lat/'+lat+'/lon/'+lon+'/dist/23';

@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=https://skyframe-overhead-radar-qc.spryelm132.chatgpt.site/">
-<title>Skyframe · Live flight radar</title>
-</head>
-<body><a href="https://skyframe-overhead-radar-qc.spryelm132.chatgpt.site/">Open the live flight radar</a></body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0a0a"><title>Up in the Sky · Skyframe</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./radar/style.css"></head>
+<body><main>
+<header><div class="wordmark"><img src="./radar/title.png" alt="Up in the Sky"><p>Skyframe aircraft radar</p></div><span id="feed">Awaiting location</span></header>
+<div class="layout"><section class="scope-panel" aria-labelledby="scope-title"><div class="section-head"><h1 id="scope-title">Local airspace</h1><span>25 mi radius</span></div>
+<div class="scope" role="img" id="scope" aria-label="North-up aircraft radar"><div class="sweep"></div><span class="axis n">N</span><span class="axis e">E</span><span class="axis s">S</span><span class="axis w">W</span><div class="center"></div><div id="markers"></div></div>
+<div class="legend"><span><i></i> Observation point</span><span><b>✦</b> Nearest aircraft</span></div></section>
+<section class="details" aria-labelledby="nearest"><div class="section-head"><h2 id="nearest">Closest aircraft</h2></div><div id="flight" aria-live="polite">Waiting for location</div><p id="model"></p><dl><div><dt>Ground distance</dt><dd id="distance">—</dd></div><div><dt>Direction</dt><dd id="direction">—</dd></div><div><dt>Reported altitude</dt><dd id="altitude">—</dd></div><div><dt>Ground speed</dt><dd id="speed">—</dd></div></dl>
+<h3>Observation point</h3><div id="point">Choose a location</div><p id="message" role="status">Allow location access to find nearby aircraft.</p><div class="controls"><button id="locate">Use my location</button><button id="ny">Try New York</button></div></section></div>
+<footer><span id="report">Waiting for first report</span><span id="source"></span></footer>
+</main><script type="module" src="./radar/app.js"></script></body></html>
