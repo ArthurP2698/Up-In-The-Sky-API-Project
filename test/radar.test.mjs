@@ -9,3 +9,13 @@ test('nearest selection handles the date line, radius and report expiry',()=>{
   assert.equal(Math.round(result[0].bearing),90);
   assert.ok(Math.abs(result[0].distance-1.38)<0.01);
 });
+
+test('selected radius includes only reports inside 5, 10 or 25 miles',()=>{
+  const now=100000, point={lat:0,lon:0};
+  const reports=[.3,.1,.05].map(lon=>({lat:0,lon,stamp:now}));
+  for(const [radius,count] of [[5,1],[10,2],[25,3]]){
+    const result=nearby(reports,point,now,radius);
+    assert.equal(result.length,count);
+    assert.equal(result[0].lon,.05);
+  }
+});

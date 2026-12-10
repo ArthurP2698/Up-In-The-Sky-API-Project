@@ -1,7 +1,7 @@
 # Skyframe · Up in the Sky
 
-[Open the live radar on GitHub Pages](https://arthurp2698.github.io/Up-In-The-Sky-API-Project/). Allow location access to see the closest freshly reported airborne aircraft within 25 miles, or choose **Try New York**.
+[Open the live radar on GitHub Pages](https://arthurp2698.github.io/Up-In-The-Sky-API-Project/). Allow location access to see the closest freshly reported airborne aircraft within the selected 5-, 10-, or 25-mile radius, or choose **Try New York**.
 
-GitHub Pages serves the interface, radar logic, fonts and artwork. The existing Skyframe flight-data service queries OpenSky and backup receiver networks. It receives coordinates rounded to two decimal places. The browser ranks recent reports by horizontal distance from the observation point. Coverage varies by location.
+GitHub Pages serves the interface, radar logic, fonts and artwork. The existing Skyframe flight-data service queries OpenSky and backup receiver networks. It receives coordinates rounded to two decimal places. The browser ranks recent reports by horizontal distance from the observation point. Coverage varies by location. Reported routes come from adsbdb callsign lookups when available.
 
 The rebuilt site starts at `index.html` and uses the files in `radar/`. To run it locally with Node 20 or later, run `node server.mjs` and open the printed address. Run `node --test` to check the feed and distance calculations.

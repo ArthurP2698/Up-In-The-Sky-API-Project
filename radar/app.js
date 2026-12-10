@@ -1,28 +1,72 @@
-import {nearby} from './rank.js';
+import {nearby} from './rank.js?v=routes-range-1';
 const element = id => document.getElementById(id);
 const show = (id,value) => { element(id).textContent=value; };
 const endpoint = location.hostname.endsWith('.github.io')
   ? 'https://skyframe-overhead-radar-qc.spryelm132.chatgpt.site/api/traffic' : '/api/traffic';
 let point, generation=0, timer, request, gpsToken=0, reports=[];
+let radius=25;
+const routeCache=new Map();
+let selectedCallsign='';
+function airportLabel(airport){
+  const code=airport?.iata_code || airport?.icao_code;
+  const name=airport?.municipality || airport?.name;
+  return code && name ? name+' ('+code+')' : name || code;
+}
+async function lookupRoute(callsign){
+  try {
+    const response=await fetch('https://api.adsbdb.com/v0/callsign/'+encodeURIComponent(callsign),{
+      signal:AbortSignal.timeout(8000),referrerPolicy:'no-referrer'
+    });
+    if(response.status===404)return 'No reported route available.';
+    if(!response.ok)throw Error();
+    const route=(await response.json()).response?.flightroute;
+    const from=airportLabel(route?.origin), to=airportLabel(route?.destination);
+    return from && to ? from+' → '+to : 'No reported route available.';
+  }catch{return 'Route lookup temporarily unavailable.'}
+}
+function updateRoute(plane){
+  const callsign=plane?.callsign?.trim().toUpperCase() || '';
+  selectedCallsign=callsign;
+  if(!/^[A-Z0-9]{2,8}$/.test(callsign)){
+    show('route',plane?'No reported route available.':'—');return;
+  }
+  const cached=routeCache.get(callsign);
+  if(cached && cached.expires>Date.now()){
+    if(element('route').textContent!==cached.label)show('route',cached.label);
+    return;
+  }
+  if(routeCache.size>=128)routeCache.delete(routeCache.keys().next().value);
+  const entry={label:'Looking up route…',expires:Date.now()+60000};
+  routeCache.set(callsign,entry);show('route',entry.label);
+  lookupRoute(callsign).then(label=>{
+    entry.label=label;
+    entry.expires=Date.now()+(label.startsWith('Route lookup')?60000:600000);
+    if(selectedCallsign===callsign)show('route',label);
+  });
+}
+function rangeMessage(count){
+  show('message',count?'Showing the closest reported aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
+}
 function draw() {
-  const planes=point ? nearby(reports,point) : [];
+  const planes=point ? nearby(reports,point,Date.now(),radius) : [];
   const markers=document.createDocumentFragment();
   for (const [i,p] of planes.entries()) {
     const marker=document.createElement('span'), angle=p.bearing*Math.PI/180;
     marker.className=i===0?'marker near':'marker';
     const icon=document.createElement('i');
-    icon.textContent='✈︎';
-    icon.style.setProperty('--heading',((p.track??90)-90)+'deg');
+    icon.setAttribute('aria-hidden','true');
+    icon.style.setProperty('--heading',(p.track??0)+'deg');
     const label=document.createElement('small');
     label.textContent=p.callsign||p.registration||p.id;
-    marker.classList.toggle('west-label',p.distance*Math.sin(angle)>12);
+    marker.classList.toggle('west-label',p.distance*Math.sin(angle)>radius/2);
     marker.append(icon,label);
-    marker.style.left=(50+50*p.distance/25*Math.sin(angle))+'%';
-    marker.style.top=(50-50*p.distance/25*Math.cos(angle))+'%';
+    marker.style.left=(50+50*p.distance/radius*Math.sin(angle))+'%';
+    marker.style.top=(50-50*p.distance/radius*Math.cos(angle))+'%';
     markers.append(marker);
   }
   element('markers').replaceChildren(markers);
   const p=planes[0];
+  updateRoute(p);
   show('flight',p ? p.callsign||p.registration||p.id : point?'No current report':'Waiting for location');
   show('model',p?.model||'—');
   show('distance',p?p.distance.toFixed(1)+' mi':'—');
@@ -43,7 +87,7 @@ async function scan() {
     if(token!==generation)return;
     if(!Array.isArray(data.planes)||!Number.isFinite(data.stamp))throw Error();
     reports=data.planes; const count=draw();
-    show('message',count?'Showing the closest reported aircraft within 25 miles.':'No recent aircraft reported within 25 miles. Scanning again shortly.');
+    rangeMessage(count);
     show('report','Last scan '+new Date(data.stamp).toLocaleTimeString());show('source',data.source);
     show('feed','Live radar');element('feed').classList.add('live');
   }catch{
@@ -58,7 +102,7 @@ async function scan() {
 function start(lat,lon,label){
   generation++;request?.abort();request=null;clearTimeout(timer);
   point={lat,lon};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
-  show('message','Looking for aircraft within 25 miles…');show('source','');show('report','Waiting for first report');scan();
+  show('message','Looking for aircraft within '+radius+' miles…');show('source','');show('report','Waiting for first report');scan();
 }
 function locate(){
   const token=++gpsToken;
@@ -70,6 +114,13 @@ function locate(){
     if(token===gpsToken)show('message',e.code===1?'Location access is off. Allow it in your browser or try New York.':'Your device could not find its location. Try again or use New York.');
   },{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
 }
+element('range').onchange=event=>{
+  radius=Number(event.target.value);
+  element('scope').setAttribute('aria-label','North-up aircraft radar, '+radius+' mile radius');
+  const count=draw();
+  if(element('feed').classList.contains('live'))rangeMessage(count);
+  else if(element('feed').textContent==='Scanning')show('message','Looking for aircraft within '+radius+' miles…');
+};
 element('locate').onclick=locate;
 element('ny').onclick=()=>{gpsToken++;start(40.7549,-73.9840,'Midtown Manhattan, New York')};
 document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden){draw();scan()}});
