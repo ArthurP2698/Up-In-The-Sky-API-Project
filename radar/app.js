@@ -4,7 +4,8 @@ const show = (id,value) => { element(id).textContent=value; };
 const endpoint = location.hostname.endsWith('.github.io')
   ? 'https://skyframe-overhead-radar-qc.spryelm132.chatgpt.site/api/traffic' : '/api/traffic';
 let point, generation=0, timer, request, gpsToken=0, reports=[];
-let radius=25;
+let lastRouteFetch=0, radius=25, snapshotTime=0, publishedRoutes={};
+const snapshotUrl='https://api.github.com/repos/ArthurP2698/Up-In-The-Sky-API-Project/contents/new-york.json?ref=radar-data';
 const routeCache=new Map();
 let selectedCallsign='';
 function airportLabel(airport){
@@ -27,6 +28,8 @@ async function lookupRoute(callsign){
 function updateRoute(plane){
   const callsign=plane?.callsign?.trim().toUpperCase() || '';
   selectedCallsign=callsign;
+  const reported=publishedRoutes[callsign];
+  if(reported && Date.now()-reported.stamp<86400000){show('route',reported.label);return}
   if(!/^[A-Z0-9]{2,8}$/.test(callsign)){
     show('route',plane?'No reported route available.':'—');return;
   }
@@ -41,14 +44,15 @@ function updateRoute(plane){
   lookupRoute(callsign).then(label=>{
     entry.label=label;
     entry.expires=Date.now()+(label.startsWith('Route lookup')?60000:600000);
-    if(selectedCallsign===callsign)show('route',label);
+    if(selectedCallsign===callsign && !publishedRoutes[callsign])show('route',label);
   });
 }
 function rangeMessage(count){
+  if(snapshotTime){show('message','Latest New York snapshot. Distances are as of '+new Date(snapshotTime).toLocaleTimeString()+'.');return}
   show('message',count?'Showing the closest reported aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
 }
 function draw() {
-  const planes=point ? nearby(reports,point,Date.now(),radius) : [];
+  const planes=point ? nearby(reports,point,snapshotTime||Date.now(),radius) : [];
   const markers=document.createDocumentFragment();
   for (const [i,p] of planes.entries()) {
     const marker=document.createElement('span'), angle=p.bearing*Math.PI/180;
@@ -81,15 +85,33 @@ async function scan() {
   const timeout=setTimeout(()=>controller.abort(),25000);
   try {
     const params=new URLSearchParams({lat:point.lat.toFixed(2),lon:point.lon.toFixed(2)});
+    let data, fallback=false;
+    try{
     const response=await fetch(endpoint+'?'+params,{signal:controller.signal,cache:'no-store',credentials:'omit'});
     if(!response.ok)throw Error();
-    const data=await response.json();
+    data=await response.json();
+    }catch(err){
+      if(token!==generation || point.lat!==40.7549 || point.lon!==-73.9840)throw err;
+      const result=await fetch(snapshotUrl,{headers:{Accept:'application/vnd.github.raw+json'},signal:controller.signal,cache:'no-cache'});
+      if(!result.ok)throw Error();
+      data=await result.json();
+      if(Date.now()-data.stamp>1800000)throw Error();
+      fallback=true;
+    }
     if(token!==generation)return;
     if(!Array.isArray(data.planes)||!Number.isFinite(data.stamp))throw Error();
+    snapshotTime=fallback && Date.now()-data.stamp>30000?data.stamp:0;
+    if(fallback)publishedRoutes=data.routes||{};
+    else if(!lastRouteFetch || Date.now()-lastRouteFetch>300000){
+      lastRouteFetch=Date.now();
+      fetch(snapshotUrl,{headers:{Accept:'application/vnd.github.raw+json'}}).then(r=>r.ok?r.json():null).then(cache=>{
+        if(cache && token===generation){publishedRoutes=cache.routes||{};draw()}
+      }).catch(()=>{});
+    }
     reports=data.planes; const count=draw();
     rangeMessage(count);
     show('report','Last scan '+new Date(data.stamp).toLocaleTimeString());show('source',data.source);
-    show('feed','Live radar');element('feed').classList.add('live');
+    show('feed',snapshotTime?'Recorded snapshot':'Live radar');element('feed').classList.add('live');
   }catch{
     if(token!==generation)return;
     draw();show('feed','Feed unavailable');element('feed').classList.remove('live');
@@ -101,7 +123,7 @@ async function scan() {
 }
 function start(lat,lon,label){
   generation++;request?.abort();request=null;clearTimeout(timer);
-  point={lat,lon};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
+  point={lat,lon};snapshotTime=0;publishedRoutes={};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
   show('message','Looking for aircraft within '+radius+' miles…');show('source','');show('report','Waiting for first report');scan();
 }
 function locate(){
