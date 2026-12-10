@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/radar.yml', 'scripts/refresh-radar.mjs']
+    paths: ['.github/workflows/radar.yml', 'scripts/refresh-radar.mjs', 'scripts/refresh-world.mjs']
   schedule:
     - cron: '*/5 * * * *'
 permissions:
@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Open data branch
+        id: branch
         run: |
           mkdir -p data
           if git ls-remote --exit-code --heads origin radar-data; then
@@ -26,15 +27,20 @@ jobs:
           else
             git worktree add --orphan -b radar-data data
           fi
+      - name: Refresh device-location fallback
+        run: node scripts/refresh-world.mjs
+        continue-on-error: true
       - name: Fetch positions and reported route
         env:
           AVIATIONSTACK_API_KEY: ${{ secrets.AVIATIONSTACK_API_KEY }}
         run: node scripts/refresh-radar.mjs
       - name: Publish public flight data
+        if: always() && steps.branch.outcome == 'success'
         working-directory: data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add new-york.json
+          git add -- *.json
+          git diff --cached --quiet && exit 0
           git commit -m "Update New York observations"
           git push origin HEAD:refs/heads/radar-data

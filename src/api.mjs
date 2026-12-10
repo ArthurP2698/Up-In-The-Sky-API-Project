@@ -19,7 +19,7 @@ function trafficUrl(provider,lat,lon) {
   if(west < -180 || east > 180)return null;
   return provider.base+'?'+new URLSearchParams({lamin:south,lomin:west,lamax:north,lomax:east});
 }
-function openSkyFeed(data){
+export function openSkyFeed(data){
   if(!Number.isFinite(data.time) || !(data.states===null || Array.isArray(data.states)))throw Error('Invalid OpenSky response');
   const ac=(data.states||[]).filter(Array.isArray).map(row=>({
     hex:row[0],flight:row[1],lon:row[5],lat:row[6],on_ground:row[8],

@@ -6,6 +6,17 @@ const endpoint = location.hostname.endsWith('.github.io')
 let point, generation=0, timer, request, gpsToken=0, reports=[];
 let lastRouteFetch=0, radius=25, snapshotTime=0, publishedRoutes={};
 const snapshotUrl='https://api.github.com/repos/ArthurP2698/Up-In-The-Sky-API-Project/contents/new-york.json?ref=radar-data';
+const worldUrl='https://raw.githubusercontent.com/ArthurP2698/Up-In-The-Sky-API-Project/radar-data/world.json';
+let worldCache, worldFetched=0;
+async function deviceSnapshot(signal){
+  if(!worldCache || Date.now()-worldFetched>60000){
+    const result=await fetch(worldUrl,{signal,cache:'no-cache'});
+    if(!result.ok)throw Error();
+    worldCache=await result.json();worldFetched=Date.now();
+  }
+  if(!Number.isFinite(worldCache.stamp) || Date.now()-worldCache.stamp>3600000)throw Error();
+  return worldCache;
+}
 const routeCache=new Map();
 let selectedCallsign='';
 function airportLabel(airport){
@@ -48,7 +59,7 @@ function updateRoute(plane){
   });
 }
 function rangeMessage(count){
-  if(snapshotTime){show('message','Latest New York snapshot. Distances are as of '+new Date(snapshotTime).toLocaleTimeString()+'.');return}
+  if(snapshotTime){show('message','Recorded positions. Distances are as of '+new Date(snapshotTime).toLocaleTimeString()+'.');return}
   show('message',count?'Showing the closest reported aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
 }
 function draw() {
@@ -87,20 +98,24 @@ async function scan() {
     const params=new URLSearchParams({lat:point.lat.toFixed(2),lon:point.lon.toFixed(2)});
     let data, fallback=false;
     try{
-    const response=await fetch(endpoint+'?'+params,{signal:controller.signal,cache:'no-store',credentials:'omit'});
+    const response=await fetch(endpoint+'?'+params,{signal:AbortSignal.timeout(10000),cache:'no-store',credentials:'omit'});
     if(!response.ok)throw Error();
     data=await response.json();
     }catch(err){
-      if(token!==generation || point.lat!==40.7549 || point.lon!==-73.9840)throw err;
+      if(token!==generation)throw err;
+      if(point.lat!==40.7549 || point.lon!==-73.9840){
+        data=await deviceSnapshot(controller.signal);
+      }else{try{
       const result=await fetch(snapshotUrl,{headers:{Accept:'application/vnd.github.raw+json'},signal:controller.signal,cache:'no-cache'});
       if(!result.ok)throw Error();
       data=await result.json();
       if(Date.now()-data.stamp>1800000)throw Error();
+      }catch{data=await deviceSnapshot(controller.signal)}}
       fallback=true;
     }
     if(token!==generation)return;
     if(!Array.isArray(data.planes)||!Number.isFinite(data.stamp))throw Error();
-    snapshotTime=fallback && Date.now()-data.stamp>30000?data.stamp:0;
+    snapshotTime=fallback?data.stamp:0;
     if(fallback)publishedRoutes=data.routes||{};
     else if(!lastRouteFetch || Date.now()-lastRouteFetch>300000){
       lastRouteFetch=Date.now();
@@ -108,7 +123,7 @@ async function scan() {
         if(cache && token===generation){publishedRoutes=cache.routes||{};draw()}
       }).catch(()=>{});
     }
-    reports=data.planes; const count=draw();
+    reports=fallback?nearby(data.planes,point,data.stamp,25):data.planes; const count=draw();
     rangeMessage(count);
     show('report','Last scan '+new Date(data.stamp).toLocaleTimeString());show('source',data.source);
     show('feed',snapshotTime?'Recorded snapshot':'Live radar');element('feed').classList.add('live');
