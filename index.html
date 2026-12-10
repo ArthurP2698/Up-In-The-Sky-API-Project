@@ -1,11 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0a0a"><title>Up in the Sky · Skyframe</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./radar/style.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>Up in the Sky · Skyframe</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./radar/style.css">
+</head>
 <body><main>
-<header><div class="wordmark"><img src="./radar/title.png" alt="Up in the Sky"><p>Skyframe aircraft radar</p></div><span id="feed">Awaiting location</span></header>
-<div class="layout"><section class="scope-panel" aria-labelledby="scope-title"><div class="section-head"><h1 id="scope-title">Local airspace</h1><span>25 mi radius</span></div>
-<div class="scope" role="img" id="scope" aria-label="North-up aircraft radar"><div class="sweep"></div><span class="axis n">N</span><span class="axis e">E</span><span class="axis s">S</span><span class="axis w">W</span><div class="center"></div><div id="markers"></div></div>
-<div class="legend"><span><i></i> Observation point</span><span><b>✦</b> Nearest aircraft</span></div></section>
-<section class="details" aria-labelledby="nearest"><div class="section-head"><h2 id="nearest">Closest aircraft</h2></div><div id="flight" aria-live="polite">Waiting for location</div><p id="model"></p><dl><div><dt>Ground distance</dt><dd id="distance">—</dd></div><div><dt>Direction</dt><dd id="direction">—</dd></div><div><dt>Reported altitude</dt><dd id="altitude">—</dd></div><div><dt>Ground speed</dt><dd id="speed">—</dd></div></dl>
-<h3>Observation point</h3><div id="point">Choose a location</div><p id="message" role="status">Allow location access to find nearby aircraft.</p><div class="controls"><button id="locate">Use my location</button><button id="ny">Try New York</button></div></section></div>
-<footer><span id="report">Waiting for first report</span><span id="source"></span></footer>
+  <header>
+    <h1><img src="./radar/title.png" alt="Up in the Sky"></h1>
+    <p>Live Flight Tracker</p>
+  </header>
+  <div class="layout">
+    <section class="radar-panel" aria-labelledby="scope-title">
+      <h2 id="scope-title">Live radar</h2>
+      <div class="screen">
+        <div class="scope" role="img" id="scope" aria-label="North-up aircraft radar, 25 mile radius">
+          <div class="sweep"></div><div class="center"></div><div id="markers"></div>
+          <span class="n">N</span><span class="e">E</span><span class="s">S</span><span class="w">W</span>
+        </div>
+      </div>
+    </section>
+    <section class="details" aria-labelledby="nearest">
+      <h2 id="nearest">Flight details</h2>
+      <h3>Callsign</h3><p id="flight" aria-live="polite">Waiting for location</p>
+      <div class="model-box"><h3>Aircraft type</h3><p id="model">—</p></div>
+      <dl>
+        <div><dt>Reported altitude</dt><dd id="altitude">—</dd></div>
+        <div><dt>Ground speed</dt><dd id="speed">—</dd></div>
+        <div><dt>Ground distance</dt><dd id="distance">—</dd></div>
+        <div><dt>Direction</dt><dd id="direction">—</dd></div>
+      </dl>
+    </section>
+  </div>
+  <section class="location" aria-labelledby="location-title">
+    <div><h3 id="location-title">Observation point</h3><p id="point">Choose a location</p></div>
+    <div class="controls"><button id="locate">Use my location</button><button id="ny">Try New York</button></div>
+    <p id="message" role="status">Allow location access to find nearby aircraft.</p>
+  </section>
+  <footer><span id="feed">Awaiting location</span><span id="report">Waiting for first report</span><span id="source"></span></footer>
 </main><script type="module" src="./radar/app.js"></script></body></html>

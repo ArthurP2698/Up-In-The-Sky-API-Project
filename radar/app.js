@@ -9,7 +9,14 @@ function draw() {
   const markers=document.createDocumentFragment();
   for (const [i,p] of planes.entries()) {
     const marker=document.createElement('span'), angle=p.bearing*Math.PI/180;
-    marker.className=i===0?'marker near':'marker'; marker.textContent=i===0?'✦':'•';
+    marker.className=i===0?'marker near':'marker';
+    const icon=document.createElement('i');
+    icon.textContent='✈︎';
+    icon.style.setProperty('--heading',((p.track??90)-90)+'deg');
+    const label=document.createElement('small');
+    label.textContent=p.callsign||p.registration||p.id;
+    marker.classList.toggle('west-label',p.distance*Math.sin(angle)>12);
+    marker.append(icon,label);
     marker.style.left=(50+50*p.distance/25*Math.sin(angle))+'%';
     marker.style.top=(50-50*p.distance/25*Math.cos(angle))+'%';
     markers.append(marker);
@@ -17,7 +24,7 @@ function draw() {
   element('markers').replaceChildren(markers);
   const p=planes[0];
   show('flight',p ? p.callsign||p.registration||p.id : point?'No current report':'Waiting for location');
-  show('model',p?.model||'');
+  show('model',p?.model||'—');
   show('distance',p?p.distance.toFixed(1)+' mi':'—');
   show('direction',p?['N','NE','E','SE','S','SW','W','NW'][Math.round(p.bearing/45)%8]+' · '+Math.round(p.bearing)%360+'°':'—');
   show('altitude',Number.isFinite(p?.altitude)?Math.round(p.altitude).toLocaleString()+' ft':'—');
