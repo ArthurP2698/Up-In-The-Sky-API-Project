@@ -1,6 +1,7 @@
 import {nearby} from './rank.js?v=routes-range-1';
+import {estimate,mergeReports} from '../public/geo.mjs';
 const element = id => document.getElementById(id);
-const show = (id,value) => { element(id).textContent=value; };
+const show = (id,value) => { if(element(id).textContent!==value)element(id).textContent=value; };
 const endpoint = location.hostname.endsWith('.github.io')
   ? 'https://skyframe-overhead-radar-qc.spryelm132.chatgpt.site/api/traffic' : '/api/traffic';
 let point, generation=0, timer, request, gpsToken=0, reports=[];
@@ -60,27 +61,78 @@ function updateRoute(plane){
 }
 function rangeMessage(count){
   if(snapshotTime){show('message','Recorded positions. Distances are as of '+new Date(snapshotTime).toLocaleTimeString()+'.');return}
-  show('message',count?'Showing the closest reported aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
+  show('message',count?'Showing aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
 }
-function draw() {
-  const planes=point ? nearby(reports,point,snapshotTime||Date.now(),radius) : [];
-  const markers=document.createDocumentFragment();
-  for (const [i,p] of planes.entries()) {
-    const marker=document.createElement('span'), angle=p.bearing*Math.PI/180;
-    marker.className=i===0?'marker near':'marker';
-    const icon=document.createElement('i');
-    icon.setAttribute('aria-hidden','true');
-    icon.style.setProperty('--heading',(p.track??0)+'deg');
-    const label=document.createElement('small');
-    label.textContent=p.callsign||p.registration||p.id;
-    marker.classList.toggle('west-label',p.distance*Math.sin(angle)>radius/2);
-    marker.append(icon,label);
-    marker.style.left=(50+50*p.distance/radius*Math.sin(angle))+'%';
-    marker.style.top=(50-50*p.distance/radius*Math.cos(angle))+'%';
-    markers.append(marker);
+const markers=new Map();
+const picker=element('pick');
+let pinned='', previousOptions='';
+const flightName=plane=>plane.callsign||plane.registration||plane.id;
+
+function selectFlight(id){
+  pinned=id;
+  draw();
+}
+picker.onchange=()=>selectFlight(picker.value);
+element('follow').onclick=()=>selectFlight('');
+
+function createMarker(id){
+  const button=document.createElement('button');
+  button.className='marker';
+  button.type='button';
+  button.onclick=()=>selectFlight(id);
+  const icon=document.createElement('i');
+  icon.setAttribute('aria-hidden','true');
+  button.append(icon,document.createElement('small'));
+  element('markers').append(button);
+  markers.set(id,button);
+  return button;
+}
+
+function draw(){
+  const now=Date.now();
+  let planes=point ? nearby(reports,point,snapshotTime||now,Infinity) : [];
+  if(!snapshotTime){
+    planes=planes.map(plane=>{
+      const projected=estimate(plane,now);
+      projected.bearing=(projected.bearing+360)%360;
+      return projected;
+    }).sort((a,b)=>a.distance-b.distance);
   }
-  element('markers').replaceChildren(markers);
-  const p=planes[0];
+  planes=planes.filter(plane=>plane.distance<=radius);
+  const visible=new Set(planes.map(plane=>plane.id));
+  if(!visible.has(pinned))pinned='';
+  const p=planes.find(plane=>plane.id===pinned)||planes[0];
+  element('follow').hidden=!pinned;
+  const choices=[...planes].sort((a,b)=>flightName(a).localeCompare(flightName(b)));
+  const options=choices.map(plane=>plane.id+':'+flightName(plane)).join('|');
+  if(options!==previousOptions){
+    picker.replaceChildren(new Option('Follow nearest',''),
+      ...choices.map(plane=>new Option(flightName(plane),plane.id)));
+    previousOptions=options;
+  }
+  picker.disabled=!planes.length;
+  if(picker.value!==pinned)picker.value=pinned;
+  for(const [id,marker] of markers){
+    if(!visible.has(id)){marker.remove();markers.delete(id)}
+  }
+  for(const plane of planes){
+    const marker=markers.get(plane.id)||createMarker(plane.id);
+    const angle=plane.bearing*Math.PI/180;
+    const east=plane.distance*Math.sin(angle), north=plane.distance*Math.cos(angle);
+    marker.classList.toggle('near',plane===p);
+    marker.classList.toggle('west-label',east>radius/2);
+    marker.classList.toggle('above',north< -radius*.7);
+    marker.setAttribute('aria-pressed',String(plane===p));
+    marker.setAttribute('aria-label','Show flight '+flightName(plane));
+    marker.firstElementChild.style.setProperty('--heading',(plane.track??0)+'deg');
+    marker.lastElementChild.textContent=flightName(plane);
+    marker.style.left=(50+50*east/radius)+'%';
+    marker.style.top=(50-50*north/radius)+'%';
+  }
+  element('scope').classList.toggle('crowded',planes.length>12);
+  show('hint',!planes.length?'Select a plane to view its flight details.':
+    (pinned?'Following '+flightName(p):'Following nearest')+' · '+planes.length+' in range'+
+    (snapshotTime?' · Recorded positions':' · Positions estimated between reports'));
   updateRoute(p);
   show('flight',p ? p.callsign||p.registration||p.id : point?'No current report':'Waiting for location');
   show('model',p?.model||'—');
@@ -115,6 +167,7 @@ async function scan() {
     }
     if(token!==generation)return;
     if(!Array.isArray(data.planes)||!Number.isFinite(data.stamp))throw Error();
+    const wasRecorded=Boolean(snapshotTime);
     snapshotTime=fallback?data.stamp:0;
     if(fallback)publishedRoutes=data.routes||{};
     else if(!lastRouteFetch || Date.now()-lastRouteFetch>300000){
@@ -123,7 +176,7 @@ async function scan() {
         if(cache && token===generation){publishedRoutes=cache.routes||{};draw()}
       }).catch(()=>{});
     }
-    reports=fallback?nearby(data.planes,point,data.stamp,25):data.planes; const count=draw();
+    reports=fallback?nearby(data.planes,point,data.stamp,25):mergeReports(wasRecorded?[]:reports,data.planes,data.grounded); const count=draw();
     rangeMessage(count);
     show('report','Last scan '+new Date(data.stamp).toLocaleTimeString());show('source',data.source);
     show('feed',snapshotTime?'Recorded snapshot':'Live radar');element('feed').classList.add('live');
@@ -138,7 +191,7 @@ async function scan() {
 }
 function start(lat,lon,label){
   generation++;request?.abort();request=null;clearTimeout(timer);
-  point={lat,lon};snapshotTime=0;publishedRoutes={};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
+  pinned='';point={lat,lon};snapshotTime=0;publishedRoutes={};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
   show('message','Looking for aircraft within '+radius+' miles…');show('source','');show('report','Waiting for first report');scan();
 }
 function locate(){
@@ -161,5 +214,9 @@ element('range').onchange=event=>{
 element('locate').onclick=locate;
 element('ny').onclick=()=>{gpsToken++;start(40.7549,-73.9840,'Midtown Manhattan, New York')};
 document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden){draw();scan()}});
-setInterval(()=>{if(!document.hidden && reports.length)draw()},5000);
+setInterval(()=>{
+  if(document.hidden || !reports.length || snapshotTime)return;
+  const count=draw();
+  if(element('feed').classList.contains('live'))rangeMessage(count);
+},1000);
 locate();

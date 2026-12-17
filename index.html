@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#000000">
   <title>Up in the Sky · Skyframe</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./radar/style.css?v=routes-range-1">
+  <link rel="stylesheet" href="./radar/style.css?v=motion-1">
 </head>
 <body><main>
   <header>
@@ -16,18 +16,24 @@
   <div class="layout">
     <section class="radar-panel" aria-labelledby="scope-title">
       <h2 id="scope-title">Live radar</h2>
+      <div class="tools">
+      <label class="range">Flight <select id="pick" disabled><option value="">Follow nearest</option></select></label>
       <label class="range">Radar radius <select id="range">
         <option value="5">5 miles</option><option value="10">10 miles</option><option value="25" selected>25 miles</option>
       </select></label>
+      </div>
       <div class="screen">
-        <div class="scope" role="img" id="scope" aria-label="North-up aircraft radar, 25 mile radius">
+        <div class="scope" role="group" id="scope" aria-label="North-up aircraft radar, 25 mile radius">
           <div class="sweep"></div><div class="center"></div><div id="markers"></div>
           <span class="n">N</span><span class="e">E</span><span class="s">S</span><span class="w">W</span>
         </div>
       </div>
+      <p id="hint">Select a plane to view its flight details.</p>
     </section>
     <section class="details" aria-labelledby="nearest">
-      <h2 id="nearest">Flight details</h2>
+      <div class="details-head"><h2 id="nearest">Flight details</h2>
+        <button id="follow" hidden>Follow nearest</button>
+      </div>
       <h3>Callsign</h3><p id="flight" aria-live="polite">Waiting for location</p>
       <div class="model-box"><h3>Aircraft type</h3><p id="model">—</p></div>
       <dl>
@@ -45,4 +51,4 @@
     <p id="message" role="status">Allow location access to find nearby aircraft.</p>
   </section>
   <footer><span id="feed">Awaiting location</span><span id="report">Waiting for first report</span><span id="source"></span></footer>
-</main><script type="module" src="./radar/app.js?v=mobile-feed-2"></script></body></html>
+</main><script type="module" src="./radar/app.js?v=motion-1"></script></body></html>
