@@ -8,15 +8,31 @@ let point, generation=0, timer, request, gpsToken=0, reports=[];
 let lastRouteFetch=0, radius=25, snapshotTime=0, publishedRoutes={};
 const snapshotUrl='https://api.github.com/repos/ArthurP2698/Up-In-The-Sky-API-Project/contents/new-york.json?ref=radar-data';
 const worldUrl='https://raw.githubusercontent.com/ArthurP2698/Up-In-The-Sky-API-Project/radar-data/world.json';
-let worldCache, worldFetched=0;
-async function deviceSnapshot(signal){
-  if(!worldCache || Date.now()-worldFetched>60000){
-    const result=await fetch(worldUrl,{signal,cache:'no-cache'});
-    if(!result.ok)throw Error();
-    worldCache=await result.json();worldFetched=Date.now();
+let lastScan, failures=0, nextScan=0, area;
+const storageKey='skyframe.lastScan.v1';
+const timestamp=stamp=>new Date(stamp).toLocaleString();
+function valid(data,maxAge){
+  return Number.isFinite(data?.stamp) && data.stamp<=Date.now()+10000 &&
+    Date.now()-data.stamp<=maxAge && Array.isArray(data.planes) &&
+    data.planes.every(p=>p && typeof p.id==='string' && [p.lat,p.lon,p.stamp].every(Number.isFinite));
+}
+async function fetchScan(url,signal,timeout,maxAge){
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  if(signal.aborted)throw Error('Cancelled');
+  signal.addEventListener('abort',cancel);
+  const timer=setTimeout(cancel,timeout);
+  try{
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',cache:'no-store',
+      headers:url===snapshotUrl?{Accept:'application/vnd.github.raw+json'}:{}});
+    if(!response.ok)throw Error('Feed unavailable');
+    const data=await response.json();
+    if(!valid(data,maxAge))throw Error('Invalid scan');
+    return data;
+  }finally{
+    clearTimeout(timer);
+    signal.removeEventListener('abort',cancel);
   }
-  if(!Number.isFinite(worldCache.stamp) || Date.now()-worldCache.stamp>3600000)throw Error();
-  return worldCache;
 }
 const routeCache=new Map();
 let selectedCallsign='';
@@ -60,7 +76,10 @@ function updateRoute(plane){
   });
 }
 function rangeMessage(count){
-  if(snapshotTime){show('message','Recorded positions. Distances are as of '+new Date(snapshotTime).toLocaleTimeString()+'.');return}
+  if(snapshotTime){
+    show('message','Recorded positions as of '+timestamp(snapshotTime)+'. '+(count?'':'No planes within '+radius+' miles at that time. ')+'Retrying live feed automatically.');
+    return;
+  }
   show('message',count?'Showing aircraft within '+radius+' miles.':'No recent aircraft reported within '+radius+' miles. Scanning again shortly.');
 }
 const markers=new Map();
@@ -142,57 +161,86 @@ function draw(){
   show('speed',Number.isFinite(p?.speed)?Math.round(p.speed)+' kt':'—');
   return planes.length;
 }
-async function scan() {
-  if(!point || request || document.hidden) return;
-  const token=generation, controller=new AbortController(); request=controller;
-  const timeout=setTimeout(()=>controller.abort(),25000);
-  try {
-    const params=new URLSearchParams({lat:point.lat.toFixed(2),lon:point.lon.toFixed(2)});
-    let data, fallback=false;
-    try{
-    const response=await fetch(endpoint+'?'+params,{signal:AbortSignal.timeout(10000),cache:'no-store',credentials:'omit'});
-    if(!response.ok)throw Error();
-    data=await response.json();
-    }catch(err){
-      if(token!==generation)throw err;
-      if(point.lat!==40.7549 || point.lon!==-73.9840){
-        data=await deviceSnapshot(controller.signal);
-      }else{try{
-      const result=await fetch(snapshotUrl,{headers:{Accept:'application/vnd.github.raw+json'},signal:controller.signal,cache:'no-cache'});
-      if(!result.ok)throw Error();
-      data=await result.json();
-      if(Date.now()-data.stamp>1800000)throw Error();
-      }catch{data=await deviceSnapshot(controller.signal)}}
-      fallback=true;
-    }
-    if(token!==generation)return;
-    if(!Array.isArray(data.planes)||!Number.isFinite(data.stamp))throw Error();
-    const wasRecorded=Boolean(snapshotTime);
-    snapshotTime=fallback?data.stamp:0;
-    if(fallback)publishedRoutes=data.routes||{};
-    else if(!lastRouteFetch || Date.now()-lastRouteFetch>300000){
+function displayScan(data,recorded){
+  const previous=snapshotTime?[]:reports;
+  snapshotTime=recorded?data.stamp:0;
+  reports=recorded?nearby(data.planes,point,data.stamp,25):mergeReports(previous,data.planes,data.grounded);
+  if(data.routes)publishedRoutes=data.routes;
+  if(data!==lastScan){
+    lastScan={area,stamp:data.stamp,source:data.source,planes:reports,routes:publishedRoutes};
+    try{sessionStorage.setItem(storageKey,JSON.stringify(lastScan))}catch{/* Keep the in-memory copy. */}
+  }
+  show('report','Last successful scan '+timestamp(data.stamp));
+  show('source',data.source||'');
+  show('feed',recorded?'Saved scan':'Live radar');
+  element('feed').classList.toggle('live',!recorded);
+  rangeMessage(draw());
+}
+function schedule(){
+  clearTimeout(timer);
+  if(point && !document.hidden)timer=setTimeout(scan,Math.max(0,nextScan-Date.now()));
+}
+async function scan(){
+  if(!point || request || document.hidden)return;
+  const token=generation, controller=new AbortController();
+  request=controller;
+  const current=()=>token===generation && !controller.signal.aborted;
+  try{
+    // The service can spend seven seconds on each of three live providers.
+    const data=await fetchScan(endpoint+'?'+area,controller.signal,24000,60000);
+    if(!current())return;
+    if(lastScan && data.stamp<lastScan.stamp)throw Error('Older scan');
+    failures=0;
+    displayScan(data,false);
+    if(!lastRouteFetch || Date.now()-lastRouteFetch>300000){
       lastRouteFetch=Date.now();
       fetch(snapshotUrl,{headers:{Accept:'application/vnd.github.raw+json'}}).then(r=>r.ok?r.json():null).then(cache=>{
         if(cache && token===generation){publishedRoutes=cache.routes||{};draw()}
       }).catch(()=>{});
     }
-    reports=fallback?nearby(data.planes,point,data.stamp,25):mergeReports(wasRecorded?[]:reports,data.planes,data.grounded); const count=draw();
-    rangeMessage(count);
-    show('report','Last scan '+new Date(data.stamp).toLocaleTimeString());show('source',data.source);
-    show('feed',snapshotTime?'Recorded snapshot':'Live radar');element('feed').classList.add('live');
   }catch{
-    if(token!==generation)return;
-    draw();show('feed','Feed unavailable');element('feed').classList.remove('live');
-    show('message','The live feed is unavailable. Retrying in 15 seconds.');
+    if(!current())return;
+    failures++;
+    if(lastScan)displayScan(lastScan,true);
+    else show('message','Live feed unavailable. Checking saved scans…');
+    if(!lastScan || Date.now()-lastScan.stamp>60000){
+      const backups=point.lat===40.7549 && point.lon===-73.9840?[snapshotUrl,worldUrl]:[worldUrl];
+      for(const url of backups){
+        try{
+          const data=await fetchScan(url,controller.signal,10000,url===snapshotUrl?1800000:3600000);
+          if(!current())return;
+          if(lastScan && data.stamp<=lastScan.stamp)continue;
+          displayScan(data,true);
+          break;
+        }catch{if(!current())return}
+      }
+    }
+    if(!lastScan){
+      show('feed','Feed unavailable');
+      show('message','No saved scan for this location. Retrying live feed automatically.');
+    }
   }finally{
-    clearTimeout(timeout);
-    if(token===generation){request=null;timer=setTimeout(scan,15000)}
+    if(current()){
+      request=null;
+      nextScan=Date.now()+15000*2**Math.min(failures,3);
+      schedule();
+    }
   }
 }
 function start(lat,lon,label){
   generation++;request?.abort();request=null;clearTimeout(timer);
+  const key=new URLSearchParams({lat:lat.toFixed(2),lon:lon.toFixed(2)}).toString();
+  if(key!==area){
+    area=key;failures=nextScan=lastRouteFetch=0;lastScan=null;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(storageKey));
+      if(saved?.area===area && valid(saved,Infinity))lastScan=saved;
+    }catch{/* Storage may be disabled. */}
+  }
   pinned='';point={lat,lon};snapshotTime=0;publishedRoutes={};reports=[];draw();show('point',label);show('feed','Scanning');element('feed').classList.remove('live');
-  show('message','Looking for aircraft within '+radius+' miles…');show('source','');show('report','Waiting for first report');scan();
+  show('message','Looking for aircraft within '+radius+' miles…');show('source','');show('report','Waiting for first report');
+  if(lastScan)displayScan(lastScan,true);
+  nextScan=0;scan();
 }
 function locate(){
   const token=++gpsToken;
@@ -208,15 +256,23 @@ element('range').onchange=event=>{
   radius=Number(event.target.value);
   element('scope').setAttribute('aria-label','North-up aircraft radar, '+radius+' mile radius');
   const count=draw();
-  if(element('feed').classList.contains('live'))rangeMessage(count);
+  if(lastScan)rangeMessage(count);
   else if(element('feed').textContent==='Scanning')show('message','Looking for aircraft within '+radius+' miles…');
 };
 element('locate').onclick=locate;
 element('ny').onclick=()=>{gpsToken++;start(40.7549,-73.9840,'Midtown Manhattan, New York')};
-document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden){draw();scan()}});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    clearTimeout(timer);request?.abort();request=null;
+  }else{
+    if(lastScan && Date.now()-lastScan.stamp>60000)displayScan(lastScan,true);
+    else draw();
+    schedule();
+  }
+});
 setInterval(()=>{
   if(document.hidden || !reports.length || snapshotTime)return;
   const count=draw();
-  if(element('feed').classList.contains('live'))rangeMessage(count);
+  if(lastScan)rangeMessage(count);
 },1000);
 locate();
